@@ -1,22 +1,30 @@
 #pragma once
 
-#include "ECU.hpp"
+#include <chrono>
+#include <cstdint>
+
+#include <securecan/bus/MessageId.hpp>
+#include <securecan/ecu/ECU.hpp>
+#include <securecan/sim/StateSource.hpp>
 
 namespace securecan {
 
-// Simulates an engine ECU: rpm and speed ramp up on a straight, throttle
-// tracks how hard the driver is on the pedal. Values are intentionally
-// simple sine/ramp functions — the point is realistic-shaped data for the
-// detection engine to reason about later, not a physics model.
-class EngineECU : public ECU {
+/// Publishes ENGINE_STATUS (0x110): rpm, throttle, gear, speed.
+/// Reads one slice of the shared VehicleState; it invents nothing itself.
+///
+/// `source` must outlive this object.
+class EngineECU final : public ECU {
 public:
-    EngineECU(Bus& bus, std::chrono::milliseconds period);
+    EngineECU(Bus& bus, const StateSource& source,
+              std::chrono::microseconds tick_period = tx_period::ENGINE_STATUS);
+    ~EngineECU() override { stop(); }
 
 protected:
-    Message tick() override;
+    void on_tick(TimestampUs now_us) override;
 
 private:
-    double time_s_{0.0};
+    const StateSource& source_;
+    std::uint8_t counter_ = 0;  // touched only by the tick thread / tick_once caller
 };
 
-} // namespace securecan
+}  // namespace securecan
