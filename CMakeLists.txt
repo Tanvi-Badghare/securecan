@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.20)
 
 project(SecureCAN
@@ -37,10 +36,10 @@ endif()
 # SecureCAN core library
 # --------------------------------------------------
 
-# Collect implementation files under src/.
+# Collect implementation files under src/ and all subdirectories.
 # main.cpp is excluded because it belongs to the demo executable.
 file(GLOB_RECURSE SECURECAN_CORE_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cpp"
 )
 
 list(FILTER SECURECAN_CORE_SOURCES
