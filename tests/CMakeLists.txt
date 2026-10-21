@@ -74,8 +74,13 @@ securecan_add_test_suite(securecan_unit_tests unit
 # Integration tests
 # --------------------------------------------------
 
+# --------------------------------------------------
+# Integration tests
+# --------------------------------------------------
+
 securecan_add_test_suite(securecan_integration_tests integration
     integration/test_vehicle_scenario.cpp
+    integration/test_detection_scenarios.cpp
 )
 
 # Add future test files here only after they exist.
