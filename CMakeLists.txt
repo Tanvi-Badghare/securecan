@@ -1,104 +1,96 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(SecureCAN
-    VERSION 0.1.0
-    DESCRIPTION "Simulated automotive ECU communication and security framework"
-    LANGUAGES CXX
-)
+project(securecan
+  VERSION 0.1.0
+  DESCRIPTION "CAN-bus simulator with F1-style telemetry, attacks and defences"
+  LANGUAGES CXX)
 
-include(CTest)
-
-# Use standard C++17.
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# --------------------------------------------------
-# Compiler warnings
-# --------------------------------------------------
-
-add_library(securecan_warnings INTERFACE)
-
-if(MSVC)
-    target_compile_options(securecan_warnings INTERFACE
-        /W4
-        /permissive-
-    )
-else()
-    target_compile_options(securecan_warnings INTERFACE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
+# Single-config generators (Make, Ninja) default to Release; Visual Studio ignores this.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# --------------------------------------------------
-# SecureCAN core library
-# --------------------------------------------------
+option(SECURECAN_BUILD_TESTS "Build the unit and integration tests" ON)
+option(SECURECAN_WERROR      "Treat warnings in SecureCAN code as errors" OFF)
+option(SECURECAN_SANITIZE    "Build with AddressSanitizer + UBSan (GCC/Clang only)" OFF)
 
-# Collect implementation files under src/ and all subdirectories.
-# main.cpp is excluded because it belongs to the demo executable.
-file(GLOB_RECURSE SECURECAN_CORE_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cpp"
-)
-
-list(FILTER SECURECAN_CORE_SOURCES
-    EXCLUDE REGEX "/main\\.cpp$"
-)
-
-if(NOT SECURECAN_CORE_SOURCES)
-    message(FATAL_ERROR
-        "No core .cpp files found under src/. "
-        "Check your source directory and implementation files."
-    )
-endif()
-
-add_library(securecan_core STATIC
-    ${SECURECAN_CORE_SOURCES}
-)
-
-add_library(securecan::core ALIAS securecan_core)
-
-target_include_directories(securecan_core
-    PUBLIC
-        "${CMAKE_CURRENT_SOURCE_DIR}/include"
-)
-
-target_compile_features(securecan_core PUBLIC cxx_std_17)
-
-target_link_libraries(securecan_core
-    PUBLIC
-        securecan_warnings
-)
-
-# Thread support for components that use std::thread or synchronization.
 find_package(Threads REQUIRED)
 
-target_link_libraries(securecan_core
-    PUBLIC
-        Threads::Threads
-)
-
-# --------------------------------------------------
-# Optional demonstration executable
-# --------------------------------------------------
-
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
-    add_executable(securecan_demo
-        src/main.cpp
-    )
-
-    target_link_libraries(securecan_demo
-        PRIVATE
-            securecan::core
-            securecan_warnings
-    )
+if(SECURECAN_SANITIZE AND NOT MSVC)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
 endif()
 
-# --------------------------------------------------
-# Tests
-# --------------------------------------------------
+# Warnings apply to our targets only (linked PRIVATE), never to GoogleTest.
+add_library(securecan_warnings INTERFACE)
+if(MSVC)
+  target_compile_options(securecan_warnings INTERFACE /W4 /permissive-)
+  if(SECURECAN_WERROR)
+    target_compile_options(securecan_warnings INTERFACE /WX)
+  endif()
+else()
+  target_compile_options(securecan_warnings INTERFACE
+    -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+  if(SECURECAN_WERROR)
+    target_compile_options(securecan_warnings INTERFACE -Werror)
+  endif()
+endif()
 
-if(BUILD_TESTING)
-    add_subdirectory(tests)
+# ---------------------------------------------------------------- core library
+# Add new .cpp files here as later milestones land (detection/, security/, attack/).
+add_library(securecan_core STATIC
+  src/bus/Bus.cpp
+  src/bus/JsonLogger.cpp
+  src/sim/TableSource.cpp
+  src/sim/DemoScenario.cpp
+  src/sim/TelemetryReplay.cpp
+  src/ecu/ECU.cpp
+  src/ecu/EngineECU.cpp
+  src/ecu/BrakeECU.cpp
+  src/ecu/SteeringECU.cpp
+  src/detection/Alert.cpp
+  src/detection/Detector.cpp
+  src/detection/SignalRangeRule.cpp
+  src/detection/CrossSignalRule.cpp
+  src/security/Hmac.cpp
+  src/security/KeyProvider.cpp
+  src/security/SecureFrame.cpp
+  src/security/ReplayGuard.cpp
+  src/security/Authenticator.cpp
+  src/security/SecureReceiver.cpp
+  src/sim/BusLoadModel.cpp
+  src/attack/AttackerNode.cpp
+  src/attack/Injection.cpp
+  src/attack/Replay.cpp
+  src/attack/Flood.cpp
+  src/attack/Scenario.cpp)
+add_library(securecan::core ALIAS securecan_core)
+
+target_compile_features(securecan_core PUBLIC cxx_std_17)
+target_include_directories(securecan_core PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_link_libraries(securecan_core
+  PUBLIC  Threads::Threads
+  PRIVATE securecan_warnings)
+
+# ------------------------------------------------------------------ executable
+add_executable(securecan src/main.cpp)
+target_link_libraries(securecan PRIVATE securecan::core securecan_warnings)
+
+# `cmake --build build --target run_demo` writes results/run.jsonl
+add_custom_target(run_demo
+  COMMAND securecan --out ${CMAKE_CURRENT_SOURCE_DIR}/results/run.jsonl
+  DEPENDS securecan
+  COMMENT "Running the deterministic demo lap"
+  VERBATIM)
+
+# ----------------------------------------------------------------------- tests
+if(SECURECAN_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
 endif()
