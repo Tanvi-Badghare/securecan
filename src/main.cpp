@@ -18,19 +18,25 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <fstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
 
+#include <securecan/attack/Scenario.hpp>
 #include <securecan/bus/Bus.hpp>
 #include <securecan/bus/JsonLogger.hpp>
 #include <securecan/bus/MessageId.hpp>
 #include <securecan/bus/SignalCodec.hpp>
+#include <securecan/detection/Detector.hpp>
+#include <securecan/detection/rules/CrossSignalRule.hpp>
+#include <securecan/detection/rules/SignalRangeRule.hpp>
 #include <securecan/ecu/BrakeECU.hpp>
 #include <securecan/ecu/EngineECU.hpp>
 #include <securecan/ecu/SteeringECU.hpp>
+#include <securecan/security/SecureReceiver.hpp>
 #include <securecan/sim/DemoScenario.hpp>
 #include <securecan/sim/TelemetryReplay.hpp>
 
@@ -42,18 +48,25 @@ struct Options {
     std::string out_path = "results/run.jsonl";
     std::string csv_path;         // empty: use the built-in demo lap
     std::string export_csv_path;  // non-empty: write the demo lap here and exit
+    bool secure = false;          // sign every frame and verify at the receiver
+    bool evaluate = false;        // run the attack/defence matrix and exit
+    std::string results_dir = "results";
     bool help = false;
 };
 
 void print_usage() {
     std::cout << "Usage: securecan [--mode deterministic|live] [--duration SECONDS] [--out FILE]\n"
-                 "                 [--csv FILE | --export-demo-csv FILE]\n"
+                 "                 [--csv FILE | --export-demo-csv FILE] [--secure]\n"
+                 "       securecan --evaluate [--results-dir DIR]\n"
                  "  --mode      deterministic (default): manual clock, no threads, reproducible\n"
                  "              live: one thread per ECU, real time\n"
                  "  --duration  seconds to simulate (default: whole demo scenario)\n"
                  "  --out       JSON Lines output file (default: results/run.jsonl)\n"
                  "  --csv       replay this telemetry CSV (see data/README.md) instead of the demo lap\n"
-                 "  --export-demo-csv  write the demo lap as a 10 Hz CSV and exit\n";
+                 "  --export-demo-csv  write the demo lap as a 10 Hz CSV and exit\n"
+                 "  --secure    ECUs sign every frame (HMAC + counter); a receiver verifies them\n"
+                 "  --evaluate  run every attack against every defence on the demo lap, print the\n"
+                 "              table and write attack_matrix.csv (default dir: results)\n";
 }
 
 // Returns false on a usage error.
@@ -81,6 +94,12 @@ bool parse_args(int argc, char** argv, Options& opt) {
             if (opt.duration_s <= 0.0) return false;
         } else if (arg == "--out") {
             if (!value(opt.out_path)) return false;
+        } else if (arg == "--secure") {
+            opt.secure = true;
+        } else if (arg == "--evaluate") {
+            opt.evaluate = true;
+        } else if (arg == "--results-dir") {
+            if (!value(opt.results_dir)) return false;
         } else if (arg == "--csv") {
             if (!value(opt.csv_path)) return false;
         } else if (arg == "--export-demo-csv") {
@@ -129,6 +148,23 @@ int main(int argc, char** argv) {
     }
 
     try {
+        if (opt.evaluate) {
+            const auto lap = make_demo_scenario();
+            const auto rows = run_matrix(*lap);
+            std::cout << "Attack x defence matrix on the demo lap (deterministic, seed 1)\n"
+                         "atk-bus: attack frames that reached the bus   atk-ACC: forgeries the consumer believed\n"
+                         "leg-rej: genuine frames wrongly rejected     leg-lost: genuine frames starved of bus time\n"
+                         "lat(ms): detection latency                   max-dV/max-dP: worst speed / brake error\n\n"
+                      << format_matrix_table(rows);
+            std::filesystem::create_directories(opt.results_dir);
+            const std::filesystem::path csv_out = std::filesystem::path(opt.results_dir) / "attack_matrix.csv";
+            std::ofstream csv(csv_out);
+            if (!csv) throw std::runtime_error("cannot write " + csv_out.string());
+            write_matrix_csv(rows, csv);
+            std::cout << "\nWrote " << csv_out.string() << '\n';
+            return 0;
+        }
+
         if (!opt.export_csv_path.empty()) {
             const auto demo = make_demo_scenario();
             const std::filesystem::path p(opt.export_csv_path);
@@ -170,9 +206,49 @@ int main(int argc, char** argv) {
         Summary summary;
         bus.subscribe([&summary](const Message& m) { summary.on_message(m); });
 
+        // Detector: also before the ECUs, for the same lifetime reason.
+        // The speed/rpm/gear check needs a gear-ratio table. Only the built-in
+        // demo lap has a known one; a replayed CSV would need calibration first,
+        // so that single check stays off there rather than raising false alarms.
+        Detector detector(bus);
+        detector.add_rule(std::make_unique<SignalRangeRule>());
+        CrossSignalConfig cross;
+        if (opt.csv_path.empty()) {
+            for (int g = 1; g <= 8; ++g) {
+                cross.rpm_per_kph[static_cast<std::size_t>(g)] = demo_rpm_per_kph(g);
+            }
+        } else {
+            std::cout << "Speed/rpm/gear check is OFF for replayed CSVs (no calibrated gear ratios).\n";
+        }
+        detector.add_rule(std::make_unique<CrossSignalRule>(cross));
+
+        // Secure mode: a receiver in front of the consumer side. Before the ECUs, like the others.
+        constexpr std::uint64_t kDemoKeySeed = 1;
+        std::shared_ptr<const KeyProvider> keys;
+        std::shared_ptr<Authenticator> verifier;
+        std::unique_ptr<SecureReceiver> receiver;
+        if (opt.secure) {
+            std::cout << "Secure mode: keys come from a public demo seed. NOT secret; simulation only.\n";
+            keys = std::make_shared<PerIdKeyProvider>(
+                key_from_seed(kDemoKeySeed),
+                std::vector<std::uint32_t>{can_id::BRAKE_STATUS, can_id::ENGINE_STATUS,
+                                           can_id::STEERING_STATUS});
+            verifier = std::make_shared<Authenticator>(keys);
+            receiver = std::make_unique<SecureReceiver>(bus, verifier);
+        }
+
         EngineECU engine(bus, *scenario);
         BrakeECU brake(bus, *scenario);
         SteeringECU steering(bus, *scenario);
+        if (opt.secure) {
+            const auto sign_only = [&keys](std::uint32_t id) {
+                return std::make_shared<Authenticator>(
+                    std::make_shared<RestrictedKeyProvider>(keys, std::vector<std::uint32_t>{id}));
+            };
+            engine.set_signer(sign_only(can_id::ENGINE_STATUS));
+            brake.set_signer(sign_only(can_id::BRAKE_STATUS));
+            steering.set_signer(sign_only(can_id::STEERING_STATUS));
+        }
 
         if (opt.live) {
             std::cout << "Live run, " << duration_s << " s ...\n";
@@ -211,6 +287,35 @@ int main(int argc, char** argv) {
         }
         std::cout << "Log written to   : " << opt.out_path << " (" << logger.lines_written()
                   << " lines)\n";
+
+        if (opt.secure) {
+            std::cout << "Secure receiver  : " << receiver->accepted() << " accepted, "
+                      << receiver->rejected() << " rejected";
+            for (std::size_t v = 1; v < kVerdictCount; ++v) {
+                const auto n = verifier->count(static_cast<Verdict>(v));
+                if (n > 0) std::cout << ", " << to_string(static_cast<Verdict>(v)) << " " << n;
+            }
+            std::cout << "\nTx failures      : "
+                      << (engine.tx_failures() + brake.tx_failures() + steering.tx_failures()) << '\n';
+        }
+
+        // Detection summary and alert log (JSON Lines, next to the frame log).
+        const auto alerts = detector.alerts();
+        std::map<std::string, std::size_t> per_rule;
+        for (const Alert& a : alerts) ++per_rule[a.rule];
+        std::cout << "Alerts           : " << alerts.size() << " (" << detector.alerts_suppressed()
+                  << " suppressed by cooldown) over " << detector.messages_seen() << " frames\n";
+        for (const auto& [rule, n] : per_rule) std::cout << "  " << rule << ": " << n << '\n';
+        if (!alerts.empty()) {
+            std::cout << "First alert      : t = " << static_cast<double>(alerts.front().t_us) * 1e-6
+                      << " s, " << alerts.front().rule << '\n';
+        }
+        std::filesystem::path alert_path(opt.out_path);
+        alert_path.replace_extension(".alerts.jsonl");
+        std::ofstream alert_out(alert_path);
+        if (!alert_out) throw std::runtime_error("cannot write " + alert_path.string());
+        for (const Alert& a : alerts) alert_out << to_json(a) << '\n';
+        std::cout << "Alerts written to: " << alert_path.string() << '\n';
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << '\n';

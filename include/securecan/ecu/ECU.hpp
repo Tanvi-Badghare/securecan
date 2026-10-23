@@ -3,6 +3,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -11,6 +13,8 @@
 #include <securecan/bus/Message.hpp>
 
 namespace securecan {
+
+class Authenticator;  // security/Authenticator.hpp
 
 /// Base class for a simulated Electronic Control Unit that transmits
 /// periodically.
@@ -43,6 +47,19 @@ public:
     /// Runs one tick synchronously (deterministic mode).
     void tick_once(TimestampUs now_us);
 
+    /// Makes this ECU sign every frame it sends (CAN-FD-style trailer, see
+    /// Message.hpp). The Authenticator should hold only this ECU's own keys.
+    /// Call before start(); not safe to change while running.
+    void set_signer(std::shared_ptr<Authenticator> signer);
+
+    /// Redirects frames to `tx` instead of straight onto the bus, e.g. into the
+    /// bus-load model. Call before start(); not safe to change while running.
+    void set_transmitter(std::function<void(Message)> tx);
+
+    /// Frames dropped because signing failed (no key for the ID, or the counter
+    /// space is exhausted). A silent ECU is a finding, not an invisible failure.
+    [[nodiscard]] std::uint64_t tx_failures() const noexcept { return tx_failures_.load(); }
+
     [[nodiscard]] bool running() const noexcept { return running_.load(); }
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
     [[nodiscard]] NodeId node_id() const noexcept { return node_id_; }
@@ -60,6 +77,9 @@ protected:
     /// Produce and publish this ECU's frames for time `now_us`.
     virtual void on_tick(TimestampUs now_us) = 0;
 
+    /// Sign (if a signer is set) and transmit. Subclasses call this, never bus_.publish().
+    void send(Message m);
+
     Bus& bus_;
 
 private:
@@ -75,6 +95,9 @@ private:
     std::atomic<std::uint64_t> ticks_{0};
     std::atomic<std::uint64_t> tick_errors_{0};
     std::atomic<std::uint64_t> overruns_{0};
+    std::atomic<std::uint64_t> tx_failures_{0};
+    std::shared_ptr<Authenticator> signer_;
+    std::function<void(Message)> transmitter_;
 };
 
 }  // namespace securecan

@@ -19,7 +19,7 @@ void EngineECU::on_tick(TimestampUs now_us) {
 
     Message m = encode(sig);
     m.sender = node_id();
-    bus_.publish(m);  // the bus stamps the timestamp
+    send(m);  // signs if a signer is set; the bus stamps the timestamp
 }
 
 }  // namespace securecan

@@ -17,7 +17,7 @@ void BrakeECU::on_tick(TimestampUs now_us) {
 
     Message m = encode(sig);
     m.sender = node_id();
-    bus_.publish(m);
+    send(m);
 }
 
 }  // namespace securecan

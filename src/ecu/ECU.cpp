@@ -3,6 +3,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <securecan/security/Authenticator.hpp>
+
 namespace securecan {
 
 ECU::ECU(std::string name, Bus& bus, NodeId node_id, std::chrono::microseconds period)
@@ -13,6 +15,26 @@ ECU::ECU(std::string name, Bus& bus, NodeId node_id, std::chrono::microseconds p
 }
 
 ECU::~ECU() { stop(); }
+
+void ECU::set_signer(std::shared_ptr<Authenticator> signer) { signer_ = std::move(signer); }
+
+void ECU::set_transmitter(std::function<void(Message)> tx) { transmitter_ = std::move(tx); }
+
+void ECU::send(Message m) {
+    if (signer_) {
+        const auto signed_frame = signer_->sign(m);
+        if (!signed_frame) {
+            ++tx_failures_;
+            return;
+        }
+        m = signed_frame->to_message();
+    }
+    if (transmitter_) {
+        transmitter_(std::move(m));
+    } else {
+        bus_.publish(std::move(m));
+    }
+}
 
 void ECU::start() {
     std::lock_guard<std::mutex> lock(lifecycle_mutex_);

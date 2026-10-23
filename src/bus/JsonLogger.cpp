@@ -56,7 +56,20 @@ std::string JsonLogger::format(const Message& m) {
                   name_of(m.id), static_cast<unsigned>(m.sender), static_cast<unsigned>(m.dlc));
     std::string line = head;
     line += "\"data\":\"" + hex_bytes(m) + "\",";
-    line += "\"signals\":" + signals_json(m) + "}";
+    line += "\"signals\":" + signals_json(m);
+    if (m.auth) {
+        static const char* kDigits = "0123456789ABCDEF";
+        std::string mac;
+        for (const std::uint8_t b : m.auth->mac) {
+            mac += kDigits[b >> 4];
+            mac += kDigits[b & 0x0F];
+        }
+        char tag[96];
+        std::snprintf(tag, sizeof tag, ",\"auth\":{\"counter\":%u,\"mac\":\"%s\"}",
+                      static_cast<unsigned>(m.auth->counter), mac.c_str());
+        line += tag;
+    }
+    line += "}";
     return line;
 }
 
