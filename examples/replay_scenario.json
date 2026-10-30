@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "name": "replay",
+  "description": "Genuine ENGINE_STATUS recorded at 2-3 s, replayed verbatim from 6.2 s. Every MAC is valid.",
+  "defence": { "label": "auth/per-id", "authenticate": true, "per_id_keys": true, "detector": false },
+  "attack_window_s": [6.2, 7.2],
+  "attacks": [
+    { "type": "replay", "id": "ENGINE_STATUS", "record_s": [2.0, 3.0], "replay_start_s": 6.2 }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "raw_unknown_id",
+  "description": "A hand-written frame with an ID the signal map does not contain, 20 times a second.",
+  "defence": { "label": "detector", "detector": true },
+  "attacks": [
+    {
+      "type": "injection",
+      "start_s": 4.0,
+      "end_s": 5.0,
+      "period_ms": 50,
+      "frame": { "raw": { "id": "0x7A0", "data": "DE AD BE EF" } }
+    }
+  ]
+}

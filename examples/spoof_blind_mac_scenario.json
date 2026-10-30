@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "spoof_blind_mac",
+  "description": "Forged 'brakes off' during 150 bar braking, with a plausible counter and a random MAC.",
+  "defence": { "label": "auth/per-id", "authenticate": true, "per_id_keys": true, "detector": false },
+  "attack_window_s": [6.2, 7.0],
+  "attacks": [
+    {
+      "type": "injection",
+      "start_s": 6.2,
+      "end_s": 7.0,
+      "frame": { "signal": "BRAKE_STATUS", "pressure_bar": 0, "brake_on": false },
+      "auth": "blind_mac",
+      "counter_lead": 2,
+      "seed": 1
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "name": "insider_lie",
+  "description": "The engine ECU itself reports speed up to 40% low, correctly signed, changing slowly.",
+  "defence": { "label": "auth/per-id+det", "authenticate": true, "per_id_keys": true, "detector": true },
+  "insider_lie": { "speed_scale": 0.6, "start_s": 2.0, "full_s": 3.0, "release_s": 4.0, "end_s": 5.9 }
+}

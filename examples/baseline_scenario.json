@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "name": "baseline",
+  "description": "No attack. Shows what authentication and detection cost on clean traffic: nothing.",
+  "defence": { "label": "auth/per-id+det", "authenticate": true, "per_id_keys": true, "detector": true }
+}

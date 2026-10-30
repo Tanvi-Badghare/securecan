@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "injection",
+  "description": "Forged ENGINE_STATUS (speed 0) at 100 Hz for one second, no attempt to look authentic.",
+  "defence": { "label": "auth/per-id", "authenticate": true, "per_id_keys": true, "detector": false },
+  "attack_window_s": [3.0, 4.0],
+  "attacks": [
+    {
+      "type": "injection",
+      "start_s": 3.0,
+      "end_s": 4.0,
+      "period_ms": 10,
+      "frame": { "signal": "ENGINE_STATUS", "rpm": 9000, "throttle_pct": 100, "speed_kph": 0, "gear": 7 },
+      "auth": "none"
+    }
+  ]
+}

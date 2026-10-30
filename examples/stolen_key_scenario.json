@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "stolen_engine_key",
+  "description": "The attacker holds the ENGINE key and uses it to sign forged BRAKE frames. Try per_id_keys true and false.",
+  "defence": { "label": "auth/shared", "authenticate": true, "per_id_keys": false, "detector": false },
+  "attack_window_s": [6.2, 7.0],
+  "attacks": [
+    {
+      "type": "injection",
+      "start_s": 6.2,
+      "end_s": 7.0,
+      "frame": { "signal": "BRAKE_STATUS", "pressure_bar": 0, "brake_on": false },
+      "auth": "stolen_key",
+      "stolen_key_from": "ENGINE_STATUS"
+    }
+  ]
+}

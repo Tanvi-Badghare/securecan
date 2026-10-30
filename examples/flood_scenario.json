@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "name": "flood",
+  "description": "ID 0x000 at 10000 frames/s for two seconds: denial of service. Authentication cannot help.",
+  "defence": { "label": "auth/per-id+det", "authenticate": true, "per_id_keys": true, "detector": true },
+  "attack_window_s": [6.0, 8.0],
+  "attacks": [
+    { "type": "flood", "start_s": 6.0, "end_s": 8.0, "id": 0, "frames_per_step": 100 }
+  ]
+}
