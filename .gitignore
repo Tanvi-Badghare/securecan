@@ -1,5 +1,37 @@
+# build output
 build/
-*.o
-*.out
-logs/*.json
-.vscode/
+build-*/
+out/
+*.exe
+*.obj
+*.pdb
+*.ilk
+
+# generated at run time
+results/*
+!results/.gitkeep
+*.log
+
+# downloaded data (F1 data is not ours to redistribute) and caches
+data/*
+!data/README.md
+!data/sample_lap.csv
+cache/
+.fastf1_cache/
+.f1cache/
+
+# python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# editors (shared settings only)
+.vscode/*
+!.vscode/settings.json
+.idea/
+
+# local downloads
+*.zip
