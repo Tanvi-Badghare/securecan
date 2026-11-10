@@ -4,6 +4,10 @@
     securecan --scenario examples/replay_scenario.json --defence none --trace --results-dir results
     python tools/plot_trace.py results/trace_replay_none.csv --alerts results/alerts_replay_none.jsonl
 
+    # dark theme with a caption, for a portfolio / README:
+    python tools/plot_trace.py results/trace_replay_none.csv --alerts results/alerts_replay_none.jsonl \
+        --dark --note "Replay blocked: the consumer's view matches the truth"
+
 Needs: pip install matplotlib   (pandas is not required)
 
 Top panel: true speed and the speed the consumer believed. Bottom panel: the same for brake
@@ -64,6 +68,8 @@ def main(argv=None):
     ap.add_argument("--alerts", help="alerts_*.jsonl from the same run")
     ap.add_argument("--out", help="output image (default: next to the trace, .png)")
     ap.add_argument("--title", help="figure title")
+    ap.add_argument("--dark", action="store_true", help="dark theme, larger text (for a site or README)")
+    ap.add_argument("--note", help="short caption drawn on the top panel")
     args = ap.parse_args(argv)
 
     try:
@@ -73,31 +79,51 @@ def main(argv=None):
     except ImportError:
         sys.exit("matplotlib is not installed: pip install matplotlib")
 
+    # Colours: light theme keeps the original look.
+    if args.dark:
+        BG, TRUTH, BELIEVED = "#05080c", "#f2f4f7", "#d7ff3a"
+        WARN, CRIT, ATTACK = "#ffb020", "#ff4d6d", "#ff4d6d"
+        plt.style.use("dark_background")
+        plt.rcParams.update({
+            "font.size": 13,
+            "axes.facecolor": BG, "figure.facecolor": BG, "savefig.facecolor": BG,
+            "grid.color": "#2a3440",
+        })
+        figsize, lw_truth, lw_believed, span_alpha = (13, 8.1), 2.4, 2.4, 0.14
+    else:
+        BG, TRUTH, BELIEVED = "white", "black", "tab:blue"
+        WARN, CRIT, ATTACK = "tab:orange", "tab:red", "tab:red"
+        figsize, lw_truth, lw_believed, span_alpha = (10, 6.5), 1.6, 1.2, 0.10
+
     d = read_trace(args.trace)
     alerts = read_alerts(args.alerts)
     spans = attack_spans(d["t"], d["att"])
 
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6.5), sharex=True)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=figsize, sharex=True)
     for ax in (ax1, ax2):
         for a, b in spans:
-            ax.axvspan(a, b, color="tab:red", alpha=0.10, label="attack window" if ax is ax1 and (a, b) == spans[0] else None)
+            ax.axvspan(a, b, color=ATTACK, alpha=span_alpha, label="attack window" if ax is ax1 and (a, b) == spans[0] else None)
         for al in alerts:
-            colour = "tab:red" if al["severity"] == "critical" else "tab:orange"
-            ax.axvline(al["t_us"] / 1e6, color=colour, alpha=0.5, linewidth=0.8)
+            colour = CRIT if al["severity"] == "critical" else WARN
+            ax.axvline(al["t_us"] / 1e6, color=colour, alpha=0.35 if args.dark else 0.5, linewidth=0.7 if args.dark else 0.8)
 
-    ax1.plot(d["t"], d["ts"], color="black", linewidth=1.6, label="true speed")
-    ax1.plot(d["t"], d["bs"], color="tab:blue", linewidth=1.2, linestyle="--", label="speed the consumer believed")
+    ax1.plot(d["t"], d["ts"], color=TRUTH, linewidth=lw_truth, label="true speed")
+    ax1.plot(d["t"], d["bs"], color=BELIEVED, linewidth=lw_believed, linestyle="--", label="speed the consumer believed")
     ax1.set_ylabel("speed (km/h)")
-    ax2.plot(d["t"], d["tp"], color="black", linewidth=1.6, label="true brake pressure")
-    ax2.plot(d["t"], d["bp"], color="tab:blue", linewidth=1.2, linestyle="--", label="pressure the consumer believed")
+    ax2.plot(d["t"], d["tp"], color=TRUTH, linewidth=lw_truth, label="true brake pressure")
+    ax2.plot(d["t"], d["bp"], color=BELIEVED, linewidth=lw_believed, linestyle="--", label="pressure the consumer believed")
     ax2.set_ylabel("brake pressure (bar)")
     ax2.set_xlabel("time (s)")
 
     if alerts:
-        ax1.plot([], [], color="tab:orange", label=f"detector alerts ({len(alerts)})")
+        ax1.plot([], [], color=WARN, label=f"detector alerts ({len(alerts)})")
     for ax in (ax1, ax2):
         ax.grid(alpha=0.25)
-        ax.legend(loc="upper right", fontsize=8)
+        ax.legend(loc="upper right", fontsize=10 if args.dark else 8)
+    if args.note:
+        ax1.text(0.02, 0.06, args.note, transform=ax1.transAxes, fontsize=15 if args.dark else 11,
+                 fontweight="bold", color=BELIEVED if args.dark else "black", va="bottom",
+                 bbox=dict(facecolor=BG, edgecolor="none", pad=5, alpha=0.85))
     fig.suptitle(args.title or Path(args.trace).stem.replace("trace_", "", 1).replace("_", " "))
     fig.tight_layout()
 
