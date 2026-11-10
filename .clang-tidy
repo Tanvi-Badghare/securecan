@@ -1,0 +1,18 @@
+# Starting set, deliberately small: bugs and performance, no style wars. Not run in CI yet
+# (it has not been run against this code); try it with
+#   cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && clang-tidy -p build src/bus/Bus.cpp
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  performance-*,
+  -performance-avoid-endl,
+  modernize-use-nullptr,
+  modernize-use-override,
+  readability-misleading-indentation,
+  readability-redundant-control-flow,
+  readability-redundant-smartptr-get,
+  cppcoreguidelines-slicing
+WarningsAsErrors: ''
+HeaderFilterRegex: 'include/securecan/.*'

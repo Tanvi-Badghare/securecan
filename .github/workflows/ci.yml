@@ -1,0 +1,80 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Build and test on every platform. Release keeps the test run fast; the strict job below
+  # is the one that treats warnings as errors.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-gcc,   os: ubuntu-latest,  cc: gcc,   cxx: g++ }
+          - { name: linux-clang, os: ubuntu-latest,  cc: clang, cxx: clang++ }
+          - { name: windows-msvc, os: windows-latest }
+          - { name: macos,       os: macos-latest }
+    name: test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.x' }
+      - name: Configure
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.cxx }}" ]; then
+            export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure -j 2
+
+  # Same code, warnings as errors, on the compiler the code was developed against.
+  strict:
+    name: warnings as errors (gcc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DSECURECAN_WERROR=ON
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure -j 2
+
+  sanitizers:
+    name: sanitizers (${{ matrix.preset }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan, tsan]
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake --preset ${{ matrix.preset }}
+      - run: cmake --build --preset ${{ matrix.preset }} --parallel
+      - run: ctest --preset ${{ matrix.preset }} -j 2
+
+  # Reproduce the headline result and publish it: the matrix CSV and its chart.
+  evaluate:
+    name: attack matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.x' }
+      - run: python -m pip install matplotlib
+      - run: python -m py_compile tools/fetch_telemetry.py tools/plot_trace.py tools/plot_matrix.py tools/check_layering.py
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSECURECAN_BUILD_TESTS=OFF
+      - run: cmake --build build --parallel
+      - run: ./build/securecan --evaluate --results-dir results
+      - run: python tools/plot_matrix.py results/attack_matrix.csv --out results/attack_matrix.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attack-matrix
+          path: |
+            results/attack_matrix.csv
+            results/attack_matrix.png

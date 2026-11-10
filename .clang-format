@@ -1,0 +1,13 @@
+# Matches the style the code is already written in. Not enforced in CI: run
+#   clang-format --dry-run --Werror <files>
+# to see what it would change, and only reformat in a commit of its own.
+BasedOn: Google
+IndentWidth: 4
+ColumnLimit: 100
+AccessModifierOffset: -4
+PointerAlignment: Left
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortLambdasOnASingleLine: All
+SortIncludes: Never        # includes are grouped by hand: standard library first, then securecan/
+ReflowComments: false
+NamespaceIndentation: None
