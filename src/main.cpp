@@ -10,6 +10,7 @@
 // sleeping, byte-identical output on every run.
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -24,8 +25,10 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <securecan/attack/Scenario.hpp>
+#include <securecan/attack/ScenarioFile.hpp>
 #include <securecan/bus/Bus.hpp>
 #include <securecan/bus/JsonLogger.hpp>
 #include <securecan/bus/MessageId.hpp>
@@ -50,6 +53,9 @@ struct Options {
     std::string export_csv_path;  // non-empty: write the demo lap here and exit
     bool secure = false;          // sign every frame and verify at the receiver
     bool evaluate = false;        // run the attack/defence matrix and exit
+    std::string scenario_path;    // non-empty: run this scenario file and exit
+    std::string defence_choice;   // with --scenario: "all" or a standard defence label
+    bool trace = false;           // with --scenario: also write trace/frames/alerts files for plotting
     std::string results_dir = "results";
     bool help = false;
 };
@@ -58,6 +64,7 @@ void print_usage() {
     std::cout << "Usage: securecan [--mode deterministic|live] [--duration SECONDS] [--out FILE]\n"
                  "                 [--csv FILE | --export-demo-csv FILE] [--secure]\n"
                  "       securecan --evaluate [--results-dir DIR]\n"
+                 "       securecan --scenario FILE [--defence all|LABEL] [--results-dir DIR]\n"
                  "  --mode      deterministic (default): manual clock, no threads, reproducible\n"
                  "              live: one thread per ECU, real time\n"
                  "  --duration  seconds to simulate (default: whole demo scenario)\n"
@@ -65,6 +72,11 @@ void print_usage() {
                  "  --csv       replay this telemetry CSV (see data/README.md) instead of the demo lap\n"
                  "  --export-demo-csv  write the demo lap as a 10 Hz CSV and exit\n"
                  "  --secure    ECUs sign every frame (HMAC + counter); a receiver verifies them\n"
+                 "  --scenario  run one scenario file (see examples/) on the demo lap and exit. Uses the\n"
+                 "              file's own defence, or all five standard ones if it names none;\n"
+                 "              --defence all|none|detector|auth/shared|auth/per-id|auth/per-id+det overrides\n"
+                 "  --trace     with --scenario: also write trace_*.csv, frames_*.jsonl and alerts_*.jsonl\n"
+                 "              (what the consumer believed vs the truth) for tools/plot_trace.py\n"
                  "  --evaluate  run every attack against every defence on the demo lap, print the\n"
                  "              table and write attack_matrix.csv (default dir: results)\n";
 }
@@ -98,6 +110,12 @@ bool parse_args(int argc, char** argv, Options& opt) {
             opt.secure = true;
         } else if (arg == "--evaluate") {
             opt.evaluate = true;
+        } else if (arg == "--scenario") {
+            if (!value(opt.scenario_path)) return false;
+        } else if (arg == "--trace") {
+            opt.trace = true;
+        } else if (arg == "--defence") {
+            if (!value(opt.defence_choice)) return false;
         } else if (arg == "--results-dir") {
             if (!value(opt.results_dir)) return false;
         } else if (arg == "--csv") {
@@ -148,6 +166,56 @@ int main(int argc, char** argv) {
     }
 
     try {
+        if (!opt.scenario_path.empty()) {
+            const ScenarioSpec spec = load_scenario_file(opt.scenario_path);
+            std::vector<DefenceConfig> defences;
+            if (opt.defence_choice.empty() && spec.defence) {
+                defences.push_back(*spec.defence);
+            } else if (opt.defence_choice.empty() || opt.defence_choice == "all") {
+                defences = standard_defences();
+            } else {
+                for (const DefenceConfig& d : standard_defences()) {
+                    if (d.label == opt.defence_choice) defences.push_back(d);
+                }
+                if (defences.empty()) {
+                    throw std::runtime_error("unknown defence '" + opt.defence_choice +
+                                             "' (all, none, detector, auth/shared, auth/per-id, auth/per-id+det)");
+                }
+            }
+            const auto lap = make_demo_scenario();
+            std::vector<RunMetrics> rows;
+            std::filesystem::create_directories(opt.results_dir);
+            for (const DefenceConfig& d : defences) {
+                RunTrace trace;
+                rows.push_back(run_scenario(*lap, spec.scenario, d, 1, opt.trace ? &trace : nullptr));
+                if (!opt.trace) continue;
+                const std::string stem = trace_file_stem(spec.scenario.name, d.label);
+                const std::filesystem::path dir(opt.results_dir);
+                std::ofstream csv_trace(dir / (stem + ".csv"));
+                write_trace_csv(trace, csv_trace);
+                std::ofstream frames(dir / ("frames_" + stem.substr(6) + ".jsonl"));
+                for (const Message& m : trace.frames) frames << JsonLogger::format(m) << '\n';
+                std::ofstream alerts(dir / ("alerts_" + stem.substr(6) + ".jsonl"));
+                for (const Alert& a : trace.alerts) alerts << to_json(a) << '\n';
+                std::cout << "Trace written    : " << (dir / (stem + ".csv")).string() << '\n';
+            }
+
+            std::cout << "Scenario '" << spec.scenario.name << "': " << spec.scenario.description << "\n\n"
+                      << format_matrix_table(rows);
+            std::string safe = spec.scenario.name;
+            for (char& c : safe) {
+                if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
+            }
+            std::filesystem::create_directories(opt.results_dir);
+            const std::filesystem::path csv_out =
+                std::filesystem::path(opt.results_dir) / ("scenario_" + safe + ".csv");
+            std::ofstream csv(csv_out);
+            if (!csv) throw std::runtime_error("cannot write " + csv_out.string());
+            write_matrix_csv(rows, csv);
+            std::cout << "\nWrote " << csv_out.string() << '\n';
+            return 0;
+        }
+
         if (opt.evaluate) {
             const auto lap = make_demo_scenario();
             const auto rows = run_matrix(*lap);

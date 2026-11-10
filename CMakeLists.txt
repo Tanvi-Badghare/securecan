@@ -26,15 +26,21 @@ if(SECURECAN_SANITIZE AND NOT MSVC)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-# Warnings apply to our targets only (linked PRIVATE), never to GoogleTest.
+# Warnings apply to our targets only, never to GoogleTest. Library code uses `securecan_warnings`
+# (fatal with SECURECAN_WERROR); test code uses the non-fatal copy, because it is compiled
+# against third-party assertion macros whose warnings we do not control.
 add_library(securecan_warnings INTERFACE)
+add_library(securecan_warnings_nonfatal INTERFACE)
 if(MSVC)
   target_compile_options(securecan_warnings INTERFACE /W4 /permissive-)
+  target_compile_options(securecan_warnings_nonfatal INTERFACE /W4 /permissive-)
   if(SECURECAN_WERROR)
     target_compile_options(securecan_warnings INTERFACE /WX)
   endif()
 else()
   target_compile_options(securecan_warnings INTERFACE
+    -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+  target_compile_options(securecan_warnings_nonfatal INTERFACE
     -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
   if(SECURECAN_WERROR)
     target_compile_options(securecan_warnings INTERFACE -Werror)
@@ -68,7 +74,9 @@ add_library(securecan_core STATIC
   src/attack/Injection.cpp
   src/attack/Replay.cpp
   src/attack/Flood.cpp
-  src/attack/Scenario.cpp)
+  src/attack/Scenario.cpp
+  src/attack/ScenarioFile.cpp
+  src/util/Json.cpp)
 add_library(securecan::core ALIAS securecan_core)
 
 target_compile_features(securecan_core PUBLIC cxx_std_17)
@@ -93,4 +101,15 @@ add_custom_target(run_demo
 if(SECURECAN_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+
+  # Architecture rules (docs/architecture.md): who may include whom. Skipped without Python.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME layering
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_layering.py
+              ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(layering PROPERTIES LABELS lint)
+  else()
+    message(STATUS "Python3 not found: the layering check will not be registered as a test")
+  endif()
 endif()

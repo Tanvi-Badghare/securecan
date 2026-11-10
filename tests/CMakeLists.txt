@@ -20,7 +20,7 @@ endif()
 # securecan_add_test_suite(<target> <label> <sources...>)
 function(securecan_add_test_suite name label)
   add_executable(${name} ${ARGN})
-  target_link_libraries(${name} PRIVATE securecan::core securecan_warnings GTest::gtest_main)
+  target_link_libraries(${name} PRIVATE securecan::core securecan_warnings_nonfatal GTest::gtest_main)
   gtest_discover_tests(${name}
     DISCOVERY_TIMEOUT 60
     PROPERTIES LABELS ${label} TIMEOUT 60)
@@ -46,7 +46,9 @@ securecan_add_test_suite(securecan_unit_tests unit
   unit/test_secure_receiver.cpp
   unit/test_bus_load_model.cpp
   unit/test_ecu_security.cpp
-  unit/test_attackers.cpp)
+  unit/test_attackers.cpp
+  unit/test_json.cpp
+  unit/test_scenario_file.cpp)
 
 target_compile_definitions(securecan_unit_tests PRIVATE
   SECURECAN_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -54,7 +56,12 @@ target_compile_definitions(securecan_unit_tests PRIVATE
 securecan_add_test_suite(securecan_integration_tests integration
   integration/test_vehicle_scenario.cpp
   integration/test_detection_scenarios.cpp
-  integration/test_attack_scenarios.cpp)
+  integration/test_attack_scenarios.cpp
+  integration/test_scenario_files.cpp
+  integration/test_run_trace.cpp)
 
 # Later milestones (files are in your tree, not written yet):
 #   integration/test_attack_scenarios.cpp
+
+target_compile_definitions(securecan_integration_tests PRIVATE
+  SECURECAN_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")
